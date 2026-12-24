@@ -835,12 +835,37 @@ function findCity(){
 function activities(){
  return cities[city].extra.filter(e=>e.length===4).map((e,i)=>({n:e[0],d:e[1],h:e[2],m:e[3],k:4,state:1,activity:true,e:true,id:'a'+i,c:city,s:'Дату и место уточните у организатора',date:cities[city].date}))
 }
+// Search tolerates punctuation and spaces in a street address. An explicit № always denotes the record.
+function matchesPlace(r,query,register=false){
+ const key=String(query||'').trim();
+ if(!key)return true;
+ const number=key.match(/^(?:№|#)\s*(\d+)$/);
+ if(number||register&&/^\d+$/.test(key))return String(r.id)===String(Number(number?number[1]:key));
+ const clean=x=>norm(x).replace(/[^a-zа-я0-9]+/g,' ').trim();
+ const q=clean(key);
+ if(!q)return false;
+ return [r.n,r.a,...(register?[r.c,r.why]:[r.d])].some(x=>{
+  const text=clean(x);let start=0;
+  while(start<text.length){
+   const p=text.indexOf(q,start);if(p<0)return false;
+   if(!(/^\d/.test(q)&&/\d/.test(text[p-1]||''))&&!(/\d$/.test(q)&&/\d/.test(text[p+q.length]||'')))return true;
+   start=p+1
+  }
+  return false
+ })
+}
+function forMaterial(r){
+ if(r.id!==147)return r;
+ // The store confirms caps and batteries. The clothes box is a separate directory listing.
+ if(mat==='6')return {...r,n:'Бокс для одежды у «ВкусВилла»',state:1,s:'Уточните наличие бокса для одежды'};
+ return {...r,s:'Подтверждены только батарейки и крышечки'}
+}
 const cityRows=()=>rows.filter(r=>r.c===city);
 const available=()=>[...cityRows().filter(r=>r.t<2&&!r.off),...activities()];
 function cityPanel(){
  const t=cities[city],collect=mode==='collect',a=available(),hasAway=a.some(r=>r.outside),hasLimit=a.some(r=>r.restricted),ks=new Set(a.map(r=>r.k)),ms=new Set(a.flatMap(r=>r.m));
  $('controls').innerHTML='<div class="row">'+btn(icon('back')+'Все города','data-home="1"','return')+townBadge(city,true)+'</div><h2 class="cityname">'+esc(t.short)+'</h2><div class="meta">'+esc(t.region)+'</div><div class="tabbar">'+['Куда сдать отходы','Куда вывозят отходы'].map((l,i)=>btn(l,'data-mode="'+(i?'tko':'collect')+'" aria-pressed="'+(collect!==!!i)+'"')).join('')+'</div>'+
- (collect&&a.length?'<div class="filterline"><select id="material" aria-label="Что хотите сдать?"><option value="">Что хотите сдать?</option>'+options(ms,materials)+'</select>'+btn(icon('filter')+'Фильтры','id="filter" aria-expanded="'+filters+'" aria-controls="filters"','chip')+'</div><div id="filters" '+(filters?'':'hidden')+'>'+finder('address','Название или адрес')+'<select id="statusFilter" aria-label="Условия приёма"><option value="">Все условия приёма</option>'+options(new Set(a.map(r=>r.state)),['Приём подтверждён','Уточните условия посещения'])+'</select><div class="row resultHead"><b>Тип места</b></div><div class="checks">'+kinds.map((t,i)=>ks.has(i)?check('k'+i,icon(i)+t,!hide.has(i)):'').join('')+(hasAway||hasLimit?'<hr>':'')+(hasLimit?check('free','Только общедоступные места',free):'')+(hasAway?check('away','Показать места за пределами города',offsite):'')+'</div></div><div id="flag" class="flag"></div>':
+ (collect&&a.length?'<div class="filterline"><select id="material" aria-label="Что хотите сдать?"><option value="">Что хотите сдать?</option>'+options(ms,materials)+'</select>'+btn(icon('filter')+'Фильтры','id="filter" aria-expanded="'+filters+'" aria-controls="filters"','chip')+'</div><div id="filters" '+(filters?'':'hidden')+'>'+finder('address','Название или адрес')+'<select id="statusFilter" aria-label="Условия приёма"><option value="">Все условия приёма</option>'+options(new Set(a.map(r=>r.state)),['Приём подтверждён','Уточните условия посещения'])+'</select><div class="row resultHead"><b>Тип места</b></div><div class="checks">'+kinds.map((t,i)=>ks.has(i)?check('k'+i,icon(i)+t,!hide.has(i)):'').join('')+(hasAway||hasLimit?'<hr>':'')+(hasLimit?check('free','Без известных ограничений доступа',free):'')+(hasAway?check('away','Показать места за пределами города',offsite):'')+'</div></div><div id="flag" class="flag"></div>':
  !collect&&cityRows().some(r=>r.plan)?'<div class="checks">'+check('planned','Показать планируемые объекты',planned)+'</div>':'');
  if($('material')){
   const oneKind=ks.size===1,oneStatus=new Set(a.map(r=>r.state)).size===1;
@@ -848,7 +873,7 @@ function cityPanel(){
   if(oneKind){$('filters').querySelector('.resultHead').hidden=true;$('filters').querySelectorAll('.checks label').forEach(l=>{if(l.firstChild.id.startsWith('k'))l.hidden=true});$('filters').querySelector('hr')?.remove()}
   if(oneKind&&oneStatus&&!hasLimit&&!hasAway&&a.length<3)$('filter').hidden=true;
   $('statusFilter').value=statusFilter;$('statusFilter').onchange=e=>{statusFilter=e.target.value;refresh()};$('material').value=mat;$('material').onchange=e=>{mat=e.target.value;refresh()};
-  $('filter').onclick=()=>{filters=!filters;$('filter').setAttribute('aria-expanded',filters);$('filters').hidden=!filters;$('controls').scrollTop=filters?$('controls').scrollHeight:0};
+  $('filter').onclick=()=>{filters=!filters;$('filter').setAttribute('aria-expanded',filters);$('filters').hidden=!filters;$('controls').scrollTop=filters?Math.min($('filter').closest('.filterline').offsetTop-8,$('controls').scrollHeight):0};
   $('address').value=search;$('address').oninput=e=>{search=e.target.value;refresh()};
   for(let k of ks)$('k'+k).onchange=e=>{if(e.target.checked)hide.delete(k);else hide.add(k);refresh()};
   if(hasLimit)$('free').onchange=e=>{free=e.target.checked;refresh()};
@@ -875,7 +900,7 @@ function refresh(){
  const t=cities[city],all=cityRows(),collect=mode==='collect',notes=t.extra.filter(e=>e.length<4),count=registry.filter(r=>r.c===city).length;
  let intro='',tail='',flag='';
  if(collect){
-  const pool=available(),test=r=>(statusFilter===''||r.state===+statusFilter)&&!hide.has(r.k)&&(!free||!r.restricted&&!r.activity)&&(mat===''||r.m.includes(+mat))&&norm([r.n,r.a,r.d,r.id].join(' ')).includes(norm(search));
+  const pool=available().map(forMaterial),test=r=>(statusFilter===''||r.state===+statusFilter)&&!hide.has(r.k)&&(!free||!r.restricted&&r.k!==4)&&(mat===''||r.m.includes(+mat))&&matchesPlace(r,search);
   shown=pool.filter(r=>test(r)&&(!r.outside||offsite)).sort((a,b)=>Number(!a.p)-Number(!b.p));
   const away=pool.filter(r=>r.outside&&test(r)).length;
   if(away&&!offsite)flag=btn('Показать за городом · '+away,'data-away="1"','tiny underline');
@@ -886,7 +911,7 @@ function refresh(){
    $('filter').innerHTML=icon('filter')+'Фильтры'+(extra?' · '+extra:'');
   }
   if(!shown.length)intro='<div class="box">'+(pool.length?(away&&!offsite?'Подходящие места есть только за городом.':'По этим условиям мест нет. Измените выбор материала или фильтры.'):'В базе пока нет адресов для сдачи вторсырья в этом городе. '+btn('Посмотреть, куда вывозят отходы','data-mode="tko"','underline'))+'</div>';
-  if(t.notice&&!pool.length)intro='<div class="box">'+esc(t.notice)+'</div>';
+  if(t.notice&&!pool.length)intro='<div class="box">'+esc(t.notice)+' '+btn('Посмотреть, куда вывозят отходы','data-mode="tko"','underline')+'</div>';
   if(notes.length||(t.notice&&pool.length))intro+='<details '+(!shown.length?'open':'')+'><summary>Особенности сбора в городе</summary>'+(t.notice&&pool.length?'<p>'+esc(t.notice)+'</p>':'')+notes.map(([n,d,h])=>'<p><b>'+esc(n)+'</b><br>'+esc(d)+' '+esc(h)+'</p>').join('')+'</details>';
  }else{
   const x=t.special;
@@ -1101,8 +1126,8 @@ function help(k){
   dialogue('Реестр уточнений','<p>Здесь собраны объекты, по которым сведения расходятся или требуют уточнения. Если вы знаете точный адрес или условия работы, нажмите «Сообщить о неточности» под записью. Эти места приёма исключены из обычного поиска. Предположительные направления вывоза ТКО отмечены пунктиром. Уточнение маршрута не означает закрытие объекта.</p><div class="selectrow"><select id="regCity" aria-label="Город в реестре"><option value="">Все города</option>'+towns.filter(c=>affected.has(c)).map(c=>'<option>'+esc(c)+'</option>').join('')+'</select><select id="regReason" aria-label="Причина уточнения"><option value="">Все причины</option>'+options(new Set(registry.map(r=>r.issue)),issues)+'</select></div>'+finder('regKey','Название, адрес или номер объекта')+'<section id="regRows" aria-live="polite"></section>'+tabs());
   if(k==='local')$('regCity').value=city;
   function refreshReg(){
-   const match=registry.filter(r=>(!$('regCity').value||$('regCity').value===r.c)&&(!$('regReason').value||+$('regReason').value===r.issue)&&norm([r.id,r.n,r.a,r.c,r.why].join(' ')).includes(norm($('regKey').value)));
-   $('regRows').innerHTML=headerCount('Найдено записей – '+match.length,'Всего – '+registry.length)+(match.map(r=>'<article class="reg"><small>'+esc(r.c)+' · № '+r.id+'</small><b>'+esc(r.n)+'</b><small>'+esc(r.a)+'</small><p class="alert">'+issues[r.issue]+'</p><p>'+esc(r.why||r.d||r.s)+'</p>'+(r.issue===1?'<p>'+esc([r.d,r.h].filter(Boolean).join(' · '))+'</p>':'')+refs(r)+report(r)+'</article>').join('')||'<p>Совпадений нет. Измените город или причину уточнения.</p>')
+   const match=registry.filter(r=>(!$('regCity').value||$('regCity').value===r.c)&&(!$('regReason').value||+$('regReason').value===r.issue)&&matchesPlace(r,$('regKey').value,true));
+   $('regRows').innerHTML=headerCount('Найдено записей – '+match.length,'Всего – '+registry.length)+(match.map(r=>'<article class="reg"><small>'+esc(r.c)+' · № '+r.id+'</small><b>'+esc(r.n)+'</b><small>'+esc(r.a)+'</small><p class="alert">'+issues[r.issue]+'</p><p>'+esc(r.why||r.d||r.s)+'</p>'+(r.issue===1?'<p>'+esc([r.d,r.h].filter(Boolean).join(' · '))+'</p>':'')+refs(r)+report(r)+'</article>').join('')||'<p>Совпадений нет. Проверьте поисковый запрос, город или причину уточнения.</p>')
   }
   $('regCity').onchange=$('regReason').onchange=$('regKey').oninput=refreshReg;refreshReg();return
  }
@@ -1115,7 +1140,7 @@ function help(k){
  }
  if(k==='how'){
   const details=['Место, куда можно принести вторсырьё. Проверьте перечень и часы приёма.','Ёмкость для определённых материалов. Наличие контейнера не гарантирует раздельный вывоз.','Автомат для сбора тары, например пластиковых бутылок и банок.','Здесь можно передать вещи другим людям или обменяться ими.','Сбор в определённые дни. Если постоянного адреса нет, акция видна только в списке. Дату ближайшего сбора уточните заранее.','Здесь сортируют отходы и отбирают вторсырьё.','Здесь отходы перегружают для дальнейшей перевозки.','Место размещения отходов.','Экоцентр или многопрофильный экопункт. Приём зависит от программы площадки.','Энергия из неперерабатываемых остатков.','Обработка органических отходов.','Обезвреживание отходов.','Предприятие по переработке или утилизации отходов.'];
-  dialogue('Как читать карту','<p>Выберите город на карте или найдите его по названию и региону. Цвет и значок города показывают, как проверялись сведения.</p>'+btn('Города, проверенные эколидерами','data-help="validation"','underline')+'<h3>Куда сдать отходы</h3><p>Выберите материал. В «Фильтрах» можно найти адрес, выбрать тип места, исключить места с известными ограничениями доступа или добавить адреса за городом. В списке материалов есть только те, которые указаны для выбранного города и его окрестностей. В фильтре «Условия приёма» выберите нужную группу.</p><div class="keyText"><p><i class="swatch s0"></i><b>Приём подтверждён.</b> Эколидер или организация подтвердили приём. Перед поездкой проверьте часы работы.</p><p><i class="swatch s1"></i><b>Уточните условия.</b> У места есть расписание сбора, ограничение доступа или приблизительная метка. Также сюда входят пункты, известные только по справочникам, с указанием источника.</p><p><i class="swatch s2"></i><b>Реестр уточнений.</b> Сюда вынесены закрытые места, противоречивые и давно не обновлявшиеся сведения, а также неподтверждённые маршруты. Данные об объекте сохраняются.</p></div><h3>Значки мест приёма</h3>'+
+  dialogue('Как читать карту','<p>Выберите город на карте или найдите его по названию и региону. Цвет и значок города показывают, как проверялись сведения.</p>'+btn('Города, проверенные эколидерами','data-help="validation"','underline')+'<h3>Куда сдать отходы</h3><p>Выберите материал. В «Фильтрах» можно найти адрес, выбрать тип места или добавить адреса за городом. Фильтр «Без известных ограничений доступа» исключает акции и пункты с особыми условиями входа или приёма. Для поиска по номеру поставьте перед ним знак №. В списке материалов есть только те, которые указаны для выбранного города и его окрестностей. В фильтре «Условия приёма» выберите нужную группу.</p><div class="keyText"><p><i class="swatch s0"></i><b>Приём подтверждён.</b> Эколидер или организация подтвердили приём. Перед поездкой проверьте часы работы.</p><p><i class="swatch s1"></i><b>Уточните условия.</b> У места есть расписание сбора, ограничение доступа или приблизительная метка. Также сюда входят пункты, известные только по справочникам, с указанием источника.</p><p><i class="swatch s2"></i><b>Реестр уточнений.</b> Сюда вынесены закрытые места, противоречивые и давно не обновлявшиеся сведения, а также неподтверждённые маршруты. Данные об объекте сохраняются.</p></div><h3>Значки мест приёма</h3>'+
    [0,1,2,8,3,4,5,6,7,9,10,11,12].map(i=>(i===5?'<h3>Куда вывозят отходы</h3><p>Здесь указаны региональный оператор и объекты обращения с ТКО. Эти объекты не обозначают места для самостоятельной сдачи отходов.</p>':'')+'<div class="legendrow">'+bubble({k:i})+'<span><b>'+kinds[i]+'. </b>'+details[i]+'</span></div>').join('')+
    '<h3>Метки и линии</h3><p>На обзоре России число в круге показывает, сколько городов расположены рядом. Внутри города число означает группу объектов. Нажмите, чтобы приблизить карту или открыть список. Пунктирная обводка указывает на приблизительное местоположение. У здания метка показывает адрес, вход может быть с другой стороны.</p><p>Сплошная линия показывает направление по документам, пунктирная – направление, которое требует подтверждения. Линии начинаются в условном центре города и показывают только последовательность этапов. Планируемые объекты можно включить отдельно, они отмечены светлыми значками с пунктирным контуром.</p>'+tabs());return
  }
@@ -1135,14 +1160,14 @@ document.addEventListener('click',e=>{
  menu(false);if(!b)return;
  const d=b.dataset;
  if(d.help)help(d.help);
- if(d.report)contact(items[d.report]||shown.find(x=>String(x.id)===d.report));
+ if(d.report)contact(shown.find(x=>String(x.id)===d.report)||items[d.report]);
  if(d.city)navigate(d.city);
  if(d.mode)navigate(city,d.mode);
  if(d.home||d.clear||b.id==='home')navigate();
  if(d.reset)navigate(city,mode,false);
  if(d.away){offsite=true;$('away').checked=true;refresh()}
  if(d.id)select(shown.find(r=>String(r.id)===d.id),true);
- if(d.show)select(items[d.show]);
+ if(d.show)select(shown.find(r=>String(r.id)===d.show));
  if(d.download)download();
 });
 $('x').onclick=()=>$('dialog').close();
