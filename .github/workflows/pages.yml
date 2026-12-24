@@ -1,0 +1,59 @@
+name: Deploy map
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate map and prepare public files
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          html = pathlib.Path('index.html').read_text()
+          data = html.split('<script id="data" type="application/json">')[1].split('</script>')[0]
+          assert not re.search(r'drive\.google|docs\.google|openrecyclemap|yandex|@', data, re.I)
+          db = json.loads(data)
+          cities, items = db['cities'], db['items']
+          assert len(cities) == 31 and len(items) >= 248
+          assert all(str(i) in items for i in range(1,249))
+          for item in items.values():
+              assert item['c'] in cities and item['n']
+              if item.get('p'):
+                  lat, lon = item['p']
+                  assert 40 < lat < 75 and 18 < lon < 180
+              else:
+                  assert item['q'] in ('Улица','Район')
+          for city, record in cities.items():
+              for ids, uncertain in record['routes']:
+                  assert all(items[str(i)]['c'] == city and items[str(i)]['p'] for i in ids)
+          js = html.split('<script>')[-1].split('</script>')[0]
+          pathlib.Path('test.js').write_text(js)
+          PY
+          node --check test.js
+          mkdir public
+          cp index.html public/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
